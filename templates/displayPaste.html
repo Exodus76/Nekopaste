@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Space Mono', monospace;
+        }
+
+        textarea::-webkit-scrollbar {
+            width: 1em;
+        }
+
+        textarea::-webkit-scrollbar-track {
+            -webkit-box-shadow: inset 0 0 6px rgba(0, 0, 0, 0);
+        }
+
+        textarea::-webkit-scrollbar-thumb {
+            background-color: #1b263b;
+            outline: 1px solid slategrey;
+        }
+
+        body {
+            background-color: #001219;
+            color: white;
+        }
+
+        .container {
+             /*width: 100%; */
+             width: 85vw;
+            height: 100%;
+            /*display: flex;*/
+            /*flex-direction: column;*/
+        }
+
+        input,
+        textarea {
+            background-color: #e0e1dd;
+        }
+
+        textarea {
+            color: #0d1b2a !important;
+            height: 60vh;
+            padding: 10px;
+            overflow-y: scroll;
+            width: 80vw;
+            outline: none;
+            background-image: url("neko_stable.gif");
+            background-repeat: no-repeat;
+            background-position: right bottom;
+        }
+
+        .first {
+            margin-bottom: 15px;
+        }
+
+        a {
+            color: white;
+        }
+        .second {
+            /*width: 80%;*/
+            display: flex;
+            justify-content: space-between;
+        }
+
+    </style>
+</head>
+
+<body>
+{{if not .Auth}}
+    <form action="{{ .Context.Request.URL.Path }}" method="POST">
+        <div>
+            <label for="password">Encrypt?: </label>
+            <input type="password" name="ekey" id="password" autofocus>
+            <button type="submit">Show Paste</button>
+        </div>
+    </form>
+    {{else}}
+    <form class="container" action="/newpaste" method="post">
+        <div class="first">
+            <span id="file">Filename: {{.FileName}}</span>
+        </div>
+
+        <div class="hello" style="display: inline-block">
+            <!-- <button type="button" onclick="copyToClipboard()">Copy</button> -->
+            <label for="messagi"></label>
+            <textarea name="message" id="messagi" readonly>{{.Message}}</textarea>
+
+            <div class="second">
+                <a download="{{.FileName}}" href="data:application/octet-stream;charset=utf-8;base64,{{.MessageEncoded}}">
+                    Download as file
+                </a>
+                <a href="javascript:void(0);" onclick="copyToClipboard()">
+                    Copy
+                </a>
+            </div>
+        </div>
+    </form>
+
+    <script>
+        function copyToClipboard() {
+            navigator.clipboard.writeText(document.querySelector('#messagi').value).then(() => alert('Text copied to clipboard')).catch(err => console.error('Unable to copy:', err));
+        }
+    </script>
+    {{end}}
+</body>
+
+</html>

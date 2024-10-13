@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>~NYAA~</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Space Mono', monospace;
+        }
+
+        body::-webkit-scrollbar {
+            width: 1em;
+        }
+
+        body::-webkit-scrollbar-track {
+            -webkit-box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.3);
+        }
+
+        body::-webkit-scrollbar-thumb {
+            background-color: darkgrey;
+            outline: 1px solid slategrey;
+        }
+
+        body {
+            background-color: #001219;
+            color: white;
+        }
+
+        .container {
+            width: 100%;
+            height: 80vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        input,
+        textarea {
+            background-color: #e0e1dd;
+        }
+
+        textarea {
+            color: #0d1b2a !important;
+            height: 100%;
+            padding: 10px;
+            overflow-y: scroll;
+            width: 80%;
+            outline: none;
+        }
+
+        .first {
+            margin-bottom: 15px;
+        }
+
+        .second {
+            margin-top: 15px;
+        }
+    </style>
+</head>
+
+<body>
+    <form class="container" action="/newpaste" method="post">
+        <div class="first">
+            <label for="file">Filename?: </label>
+            <input type="text" name="filename" id="file" style="margin-left: 10px;">
+
+            <label for="expirySelection"></label>
+            <select name="expiry" id="expirySelection" required>
+                <option value="">--Expiry--</option>
+                <option selected value="min">15 min</option>
+                <option value="half">30 min</option>
+                <option value="hrs">24 hrs</option>
+                <option value="week">1 week</option>
+            </select>
+        </div>
+        <div style="height: 100%; margin-bottom: 15px;">
+            <label for="messagi"></label>
+            <textarea name="message" id="messagi" required></textarea>
+        </div>
+        <div class="second">
+            <label for="password">Encrypt?: </label>
+            <input type="password" name="ekey" id="password">
+            <button type="submit">LESS GOOO</button>
+        </div>
+    </form>
+</body>
+
+</html>
