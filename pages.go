@@ -1,21 +1,24 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"math/rand"
+	"log"
+	"math/big"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type PasteShit struct {
 	FileName       string `redis:"filename"`
 	Message        string `redis:"message"`
 	MessageEncoded string `redis:"encoded"`
-	EncryptKey     string `redis:"ekey"`
+	Password       []byte `redis:"password"`
 	Auth           bool
 	Context        *gin.Context
 	TTL            time.Duration `redis:"ttl"`
@@ -35,10 +38,11 @@ func middlewareFunc(c *gin.Context) {
 }
 
 func getPaste(c *gin.Context, client *redis.Client) {
+	ctx := c.Request.Context()
 	uri := PasteID{}
 	// binding to URI
 	if err := c.BindUri(&uri); err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
+		c.AbortWithStatusJSON(http.StatusBadRequest, err)
 		return
 	}
 
@@ -46,25 +50,28 @@ func getPaste(c *gin.Context, client *redis.Client) {
 
 	val, err := client.HGetAll(ctx, uri.Id).Result()
 	if err != nil {
-		panic(err)
+		log.Println("Error getting paste", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error getting paste"})
 	}
 
 	//time to expire
 	ttl, err := client.TTL(ctx, uri.Id).Result()
 	if err != nil {
-		panic(err)
+		log.Println("Error getting ttl", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error getting ttl"})
 	}
-	fmt.Println(ttl, "time to expire")
+
 	//is Expired
-	if ttl == -2 {
+	switch ttl {
+	case -2:
 		c.Redirect(http.StatusSeeOther, "/paste")
 		return
-	} else if ttl == -1 {
+	case -1:
 		ttl = 0
 	}
 
 	//if no encryption
-	if len(val["ekey"]) == 0 {
+	if len(val["password"]) == 0 {
 		auth = true
 	}
 
@@ -77,6 +84,8 @@ func getPaste(c *gin.Context, client *redis.Client) {
 }
 
 func newPaste(c *gin.Context, client *redis.Client) {
+	ctx := c.Request.Context()
+
 	fmt.Println(c.Request.Method, "method")
 	if c.Request.Method != http.MethodPost {
 		c.Redirect(http.StatusSeeOther, "/paste")
@@ -89,10 +98,19 @@ func newPaste(c *gin.Context, client *redis.Client) {
 	}()
 
 	formData := PasteShit{
-		FileName:   c.PostForm("filename"),
-		Message:    c.PostForm("message"),
-		EncryptKey: c.PostForm("ekey"),
+		FileName: c.PostForm("filename"),
+		Message:  c.PostForm("message"),
+		Password: []byte(c.PostForm("password")),
 	}
+
+	encryptedPassword, err := bcrypt.GenerateFromPassword(formData.Password, bcrypt.DefaultCost)
+	if err != nil {
+		log.Println("Error encrypting password", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error encrypting password"})
+		return
+	}
+
+	formData.Password = encryptedPassword
 
 	expirationChan := make(chan time.Time)
 	go func() {
@@ -112,22 +130,27 @@ func newPaste(c *gin.Context, client *redis.Client) {
 	id := <-idChan
 	expiration := <-expirationChan
 
-	unixTime := time.Now().Add(time.Until(expiration)).Unix()
+	// unixTime := time.Now().Add(time.Until(expiration)).Unix()
+	unixTime := expiration.Unix()
 
-	//check for duplicate (just in case)
-	val := client.HGetAll(ctx, id).Err()
-	if val == nil {
-		id = getBase62(10)
-	}
+	//check for duplicate (just in case) -- this was stupid
+	// val := client.HGetAll(ctx, id).Err()
+	// if val != nil {
+	// 	id = getBase62(10)
+	// }
 
-	err := client.HSet(ctx, id, formData).Err()
+	err = client.HSet(ctx, id, formData).Err()
 	if err != nil {
-		panic(err)
+		log.Println("Error setting paste", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error setting paste"})
+		return
 	}
 
 	err = client.ExpireAt(ctx, id, time.Unix(unixTime, 0)).Err()
 	if err != nil {
-		panic(err)
+		log.Println("Error setting expiration", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error setting expiration"})
+		return
 	}
 
 	c.Redirect(http.StatusSeeOther, "/paste/"+id)
@@ -138,46 +161,61 @@ var base62chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 func getBase62(length int) string {
 	sb := make([]byte, length)
 
-	for i := 0; i < length; i++ {
-		sb[i] = base62chars[rand.Intn(62)]
+	for i := range length {
+		n, err := rand.Int(rand.Reader, big.NewInt(62))
+		if err != nil {
+			log.Fatal("Error generating random number", err)
+		}
+		sb[i] = base62chars[n.Int64()]
 	}
 
 	return string(sb)
 }
 
 func authPaste(c *gin.Context, client *redis.Client) {
+	ctx := c.Request.Context()
 	uri := PasteID{}
 	// binding to URI
 	if err := c.BindUri(&uri); err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
+		c.AbortWithStatusJSON(http.StatusBadRequest, err)
 		return
 	}
-	val, _ := client.HGetAll(ctx, uri.Id).Result()
+	val, err := client.HGetAll(ctx, uri.Id).Result()
+	if err != nil {
+		log.Println("Error getting paste", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error getting paste"})
+		return
+	}
 
 	if len(val) == 0 {
 		c.Redirect(http.StatusSeeOther, "/paste")
+		return
 	}
 
 	//time to expire
 	ttl, err := client.TTL(ctx, uri.Id).Result()
 	if err != nil {
-		panic(err)
+		log.Println("Error getting ttl", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Error getting ttl"})
+		return
 	}
 
 	//is Expired
-	if ttl == -2 {
+	switch ttl {
+	case -2:
 		c.Redirect(http.StatusSeeOther, "/paste")
 		return
-	} else if ttl == -1 {
+	case -1:
 		ttl = 0
 	}
 
 	me := base64.URLEncoding.EncodeToString([]byte(val["message"]))
 
-	if val["ekey"] == c.PostForm("ekey") {
-		c.HTML(http.StatusAccepted, "displayPaste.html", PasteShit{FileName: val["filename"], Message: val["message"], MessageEncoded: me, Auth: true, TTL: ttl})
-	} else {
+	err = bcrypt.CompareHashAndPassword([]byte(val["password"]), []byte(c.PostForm("password")))
+	if err != nil {
 		c.HTML(http.StatusForbidden, "displayPaste.html", PasteShit{Auth: false, Context: c})
+	} else {
+		c.HTML(http.StatusAccepted, "displayPaste.html", PasteShit{FileName: val["filename"], Message: val["message"], MessageEncoded: me, Auth: true, TTL: ttl})
 	}
 }
 
